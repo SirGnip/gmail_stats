@@ -1,0 +1,6 @@
+src/creds.txt
+*.pyc
+*.egg-info/
+.mypy_cache/
+venv/
+.idea/
