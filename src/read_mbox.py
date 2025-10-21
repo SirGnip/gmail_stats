@@ -63,6 +63,12 @@ def process_mbox_file(mbox_path: str, max_emails: Optional[int] = None) -> Itera
 
         size_bytes = len(msg.as_bytes())  # might be a bit slow
 
+        # Count attachments (explicit attachments only)
+        attachments = 0
+        if msg.is_multipart():
+            for part in msg.walk():
+                attachments = sum(['attachment' in x for x in part.get('Content-Disposition', '')])
+
         mid = msg.get('Message-ID')  # e.g. '<CA+abc123@example.com>'
         assert mid
         query = f'rfc822msgid:{mid}'
@@ -71,7 +77,7 @@ def process_mbox_file(mbox_path: str, max_emails: Optional[int] = None) -> Itera
         if i % 50 == 0:  # Log progress intermittently
             logging.info('Processing email %d', i)
 
-        yield from_addr, to_addr, subject, flags, labels, timestamp, size_bytes, gmail_url
+        yield from_addr, to_addr, subject, flags, labels, timestamp, size_bytes, attachments, gmail_url
 
 
 def parse_addresses(addresses: str) -> list:
@@ -102,7 +108,7 @@ def create_email_dataframe(mbox_path: str, max_emails: Optional[int] = None) -> 
     email_data = process_mbox_file(mbox_path, max_emails)
     return pd.DataFrame(
         email_data,
-        columns=['from_raw', 'to_raw', 'subj', 'flags', 'labels_raw', 'timestamp', 'size_bytes', 'url']
+        columns=['from_raw', 'to_raw', 'subj', 'flags', 'labels_raw', 'timestamp', 'size_bytes', 'attachment_count', 'url']
     )
 
 
@@ -128,7 +134,7 @@ def process_df(df):
     # Convert UTC timestamp to Chicago timezone
     chicago_tz = ZoneInfo('America/Chicago')
     df['timestamp'] = df['timestamp'].apply(
-        lambda ts: ts.astimezone(chicago_tz) if ts is not None else None
+        lambda ts: ts.astimezone(chicago_tz) if ts is not None and not pd.isna(ts) else None
     )
     
     return df
