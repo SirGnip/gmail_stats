@@ -3,9 +3,17 @@ Read email from an exported .mbox file.
 '''
 import mailbox
 import logging
+import sys
 from email.utils import getaddresses
 import pandas as pd
+import urllib
 from typing import Iterator, Tuple, Optional
+from imap_tools import MailBox  # https://github.com/ikvk/imap_tools
+from imap_tools import A, AND, OR, NOT
+import plotly.io as pio
+import plotly.express as px
+
+pio.renderers.default = 'browser'
 
 # Configure logging
 logging.basicConfig(
@@ -14,7 +22,6 @@ logging.basicConfig(
     level=logging.INFO
 )
 
-MBOX_FILE = r'C:\zzz\test2.mbox'
 MAX_EMAILS = 1000
 
 def process_mbox_file(mbox_path: str, max_emails: Optional[int] = None) -> Iterator[Tuple]:
@@ -40,10 +47,15 @@ def process_mbox_file(mbox_path: str, max_emails: Optional[int] = None) -> Itera
         flags = str(msg.get_flags())
         labels = str(msg.get('X-Gmail-Labels', ''))
 
-        if i % 50 == 0:  # Log progress every 100 emails
+        mid = msg.get('Message-ID')  # e.g. '<CA+abc123@example.com>'
+        assert mid
+        query = f'rfc822msgid:{mid}'
+        gmail_url = 'https://mail.google.com/mail/u/0/#search/' + urllib.parse.quote(query)
+
+        if i % 50 == 0:  # Log progress intermittently
             logging.info('Processing email %d', i)
 
-        yield from_addr, to_addr, subject, flags, labels
+        yield from_addr, to_addr, subject, flags, labels, gmail_url
 
 
 def parse_addresses(addresses: str) -> list:
@@ -74,20 +86,50 @@ def create_email_dataframe(mbox_path: str, max_emails: Optional[int] = None) -> 
     email_data = process_mbox_file(mbox_path, max_emails)
     return pd.DataFrame(
         email_data,
-        columns=['from_raw', 'to_raw', 'subj', 'flags', 'labels_raw']
+        columns=['from_raw', 'to_raw', 'subj', 'flags', 'labels_raw', 'url']
     )
 
 
-if __name__ == "__main__":
-    # Create the base DataFrame
-    df = create_email_dataframe(MBOX_FILE, max_emails=MAX_EMAILS)
-    
+def api_experiment():
+    u, p = open('creds.txt').readlines()
+    SERVER = 'imap.gmail.com'
+    FOLDER = 'inbox'
+    MSG_ID = '<SN7PR08MB842089069E92CACD29A7C019D338A@SN7PR08MB8420.namprd08.prod.outlook.com>'
+    with MailBox(SERVER).login(u, p, initial_folder=FOLDER) as mailbox:
+        msgs = mailbox.fetch(AND(f'HEADER "Message-ID" "{MSG_ID}"'))
+        for msg in msgs:
+            print('msg', msg)
+
+
+def process_df(df):
     # Process raw df
     df['to'] = df['to_raw'].apply(parse_addresses)
     df['from'] = df['from_raw'].apply(parse_addresses)
     assert (df['from'].apply(lambda f: len(f) <= 1).all()), "Found at least one row that has more than one from address"
     df['from'] = df['from'].apply(lambda f: f[0])
     df['labels'] = df['labels_raw'].apply(lambda label_str: [x.strip() for x in label_str.split(",")])
-    
+    return df
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        print("Usage: python read_mbox.py <MBOX_FILE>")
+        sys.exit(1)
+
+    pd.set_option('display.max_rows', 500)
+    pd.set_option('display.max_columns', 500)
+    pd.set_option('display.width', 300)
+    pd.set_option('display.max_colwidth', 500)
+
+    # Create base DataFrame
+    df = create_email_dataframe(sys.argv[1], max_emails=MAX_EMAILS)
+    # Process dataframe
+    df = process_df(df)
+
     logging.info('Successfully created DataFrame with %d emails', len(df))
     print(df.head())
+    print(df[['subj', 'url']].head(100))
+
+    px.bar(x=["A", "B", "C", 'Z'], y=[4, 7, 1, 5]).show()
+
+    api_experiment()
