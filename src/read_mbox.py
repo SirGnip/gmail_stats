@@ -4,10 +4,12 @@ Read email from an exported .mbox file.
 import mailbox
 import logging
 import sys
-from email.utils import getaddresses
+from email.utils import getaddresses, parsedate_to_datetime
 import pandas as pd
 import urllib
 from typing import Iterator, Tuple, Optional
+from datetime import timezone
+from zoneinfo import ZoneInfo
 from imap_tools import MailBox  # https://github.com/ikvk/imap_tools
 from imap_tools import A, AND, OR, NOT
 import plotly.io as pio
@@ -47,6 +49,18 @@ def process_mbox_file(mbox_path: str, max_emails: Optional[int] = None) -> Itera
         flags = str(msg.get_flags())
         labels = str(msg.get('X-Gmail-Labels', ''))
 
+        # Extract and convert timestamp to UTC
+        date_str = msg.get('Date', '')
+        timestamp = None
+        if date_str:
+            try:
+                # parsedate_to_datetime returns a datetime with timezone info
+                dt = parsedate_to_datetime(date_str)
+                # Convert to UTC
+                timestamp = dt.astimezone(timezone.utc)
+            except (TypeError, ValueError) as e:
+                logging.warning('Failed to parse date "%s" for email %d: %s', date_str, i, e)
+
         mid = msg.get('Message-ID')  # e.g. '<CA+abc123@example.com>'
         assert mid
         query = f'rfc822msgid:{mid}'
@@ -55,7 +69,7 @@ def process_mbox_file(mbox_path: str, max_emails: Optional[int] = None) -> Itera
         if i % 50 == 0:  # Log progress intermittently
             logging.info('Processing email %d', i)
 
-        yield from_addr, to_addr, subject, flags, labels, gmail_url
+        yield from_addr, to_addr, subject, flags, labels, timestamp, gmail_url
 
 
 def parse_addresses(addresses: str) -> list:
@@ -86,7 +100,7 @@ def create_email_dataframe(mbox_path: str, max_emails: Optional[int] = None) -> 
     email_data = process_mbox_file(mbox_path, max_emails)
     return pd.DataFrame(
         email_data,
-        columns=['from_raw', 'to_raw', 'subj', 'flags', 'labels_raw', 'url']
+        columns=['from_raw', 'to_raw', 'subj', 'flags', 'labels_raw', 'timestamp', 'url']
     )
 
 
@@ -108,6 +122,13 @@ def process_df(df):
     assert (df['from'].apply(lambda f: len(f) <= 1).all()), "Found at least one row that has more than one from address"
     df['from'] = df['from'].apply(lambda f: f[0])
     df['labels'] = df['labels_raw'].apply(lambda label_str: [x.strip() for x in label_str.split(",")])
+    
+    # Convert UTC timestamp to Chicago timezone
+    chicago_tz = ZoneInfo('America/Chicago')
+    df['timestamp'] = df['timestamp'].apply(
+        lambda ts: ts.astimezone(chicago_tz) if ts is not None else None
+    )
+    
     return df
 
 
@@ -118,7 +139,7 @@ if __name__ == "__main__":
 
     pd.set_option('display.max_rows', 500)
     pd.set_option('display.max_columns', 500)
-    pd.set_option('display.width', 300)
+    pd.set_option('display.width', 500)
     pd.set_option('display.max_colwidth', 500)
 
     # Create base DataFrame
