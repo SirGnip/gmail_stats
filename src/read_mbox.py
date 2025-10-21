@@ -61,6 +61,8 @@ def process_mbox_file(mbox_path: str, max_emails: Optional[int] = None) -> Itera
             except (TypeError, ValueError) as e:
                 logging.warning('Failed to parse date "%s" for email %d: %s', date_str, i, e)
 
+        size_bytes = len(msg.as_bytes())  # might be a bit slow
+
         mid = msg.get('Message-ID')  # e.g. '<CA+abc123@example.com>'
         assert mid
         query = f'rfc822msgid:{mid}'
@@ -69,7 +71,7 @@ def process_mbox_file(mbox_path: str, max_emails: Optional[int] = None) -> Itera
         if i % 50 == 0:  # Log progress intermittently
             logging.info('Processing email %d', i)
 
-        yield from_addr, to_addr, subject, flags, labels, timestamp, gmail_url
+        yield from_addr, to_addr, subject, flags, labels, timestamp, size_bytes, gmail_url
 
 
 def parse_addresses(addresses: str) -> list:
@@ -100,7 +102,7 @@ def create_email_dataframe(mbox_path: str, max_emails: Optional[int] = None) -> 
     email_data = process_mbox_file(mbox_path, max_emails)
     return pd.DataFrame(
         email_data,
-        columns=['from_raw', 'to_raw', 'subj', 'flags', 'labels_raw', 'timestamp', 'url']
+        columns=['from_raw', 'to_raw', 'subj', 'flags', 'labels_raw', 'timestamp', 'size_bytes', 'url']
     )
 
 
