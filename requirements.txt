@@ -1,3 +1,4 @@
 imap-tools
 pandas
 plotly
+marimo
