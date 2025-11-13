@@ -11,11 +11,14 @@
     # Create new file
     marimo new
 
-    # Launch with myfile.py
-    marimo run myfile.py
+    # Run notebook 
+    marimo run mail_analysis.py
     
-    # Launch myfile.py in edit mode
-    marimo edit myfile.py
+    # Edit notebook
+    marimo edit mail_analysis.py
+
+    # Edit notebook with explicit path to .mbox file
+    marimo edit mail_analysis.py -- "C:\temp\my_mailbox.mbox"
 
 
 # Authentication
